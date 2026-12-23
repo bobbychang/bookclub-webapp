@@ -128,7 +128,7 @@ export default function Home() {
                 </div>
               ) : null}
               
-              <ProfileWidget auth={auth} />
+              <ProfileWidget key={auth.session?.user.id} auth={auth} />
 
               {/* Date Selection Feature */}
               <DateSelection profile={profile} />

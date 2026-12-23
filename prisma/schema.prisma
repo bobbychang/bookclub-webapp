@@ -9,6 +9,7 @@ datasource db {
 }
 
 model Profile {
+  loginAliases LoginAlias[]
   id             String         @id @default(uuid())
   email          String         @unique
   displayName    String?
@@ -90,4 +91,13 @@ model BookPoll {
   updatedAt DateTime @updatedAt
 
   @@map("bookclub_book_polls")
+}
+
+model LoginAlias {
+  loginId   String  @id @map("login_id") @db.Uuid
+  profileId String  @map("profile_id")
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([profileId], map: "bookclub_login_aliases_profile_idx")
+  @@map("bookclub_login_aliases")
 }

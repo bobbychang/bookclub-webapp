@@ -20,6 +20,7 @@ When functionality changes, update this file in the same pull request or commit.
 - Shows identity controls, scheduling, book selection, recommendations, and previous books on one main page.
 
 ### Authentication and Profiles
+- Linked email logins share one name, response history, and recommendation list. Reminders go to the primary address.
 
 - Uses Supabase Auth email magic links in normal mode.
 - Uses `NEXT_PUBLIC_DEV_MODE=true` to enable an instant email login bypass for development and testing.
@@ -81,6 +82,7 @@ Book selection is a ranked-choice-style elimination poll implemented in memory, 
 ## Requirements
 
 ### User Requirements
+- Only the database operator can link verified member logins. Members can edit their shared display name.
 - Newly fetched link previews must reflect the current selection without a redeploy.
 
 - Users must be able to sign in with email.
@@ -274,3 +276,11 @@ AI agents should keep this file as the canonical source of project intent.
 - The poll flow adds placeholder options when fewer than two nominations exist.
 - A dedicated admin dashboard is still pending.
 - Some scheduling writes happen directly from client components through Supabase; ensure Row Level Security policies continue to match the intended access model.
+
+## Linking member logins
+
+Apply `bookclub_login_aliases.sql` once after the profile, scheduling, book and book poll tables and their policies exist. Deploy the client before linking accounts. The mapping uses stable Supabase Auth IDs, so address changes or reused emails cannot claim a profile.
+
+Verify both addresses belong to the same person. As database owner, look up the two existing non-admin profiles by email and run
+`select public.bookclub_link_member('secondary-login-uuid', 'primary-login-uuid');`
+with their IDs. The second profile keeps its name and reminder address. Both magic links continue to work. The operation transfers prior links, responses and recommendations and removes the redundant bookclub row. Conflicting dates or book poll references require manual review. Refresh open tabs after linking. Verify the mapping in `bookclub_login_aliases` and compare response counts before and after.
