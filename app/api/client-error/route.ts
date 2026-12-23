@@ -5,10 +5,20 @@ import { events } from '@/lib/diagnostics';
 let windowStart = Date.now();
 let count = 0;
 
-export function POST(request: Request) {
+export async function POST(request: Request) {
   const event = events.find(code => code === request.headers.get('x-bookclub-event'));
-  if (!event || request.body || request.headers.get('sec-fetch-site') === 'cross-site') {
+  if (!event || request.headers.get('sec-fetch-site') === 'cross-site') {
     return new Response(null, { status: 400 });
+  }
+  // Vercel may provide a stream for a bodyless POST. Never buffer a payload.
+  if (request.body) {
+    const reader = request.body.getReader();
+    let chunk = await reader.read();
+    while (!chunk.done && !chunk.value.length) chunk = await reader.read();
+    if (!chunk.done) {
+      await reader.cancel();
+      return new Response(null, { status: 400 });
+    }
   }
   if (Date.now() - windowStart >= 60000) {
     windowStart = Date.now();
