@@ -11,6 +11,7 @@ When functionality changes, update this file in the same pull request or commit.
 ## Current Functionality
 
 ### Home Page
+- Link previews read the current NEXT book title, author, and cover on each request.
 
 - Shows the club name from `BOOKCLUB_NAME`.
 - Shows the current next book title, author, and cover image.
@@ -37,7 +38,7 @@ Scheduling uses persistent Supabase/PostgreSQL tables.
 - Admins choose proposed dates with a calendar.
 - Submitting proposed dates moves the scheduling poll to `VOTING`.
 - Members mark each proposed date as `YES`, `MAYBE`, or `NO`.
-- Group availability is visible while voting is open.
+- Group Responses shows one row per voter, date columns, and yes totals. Narrow screens split dates across tables.
 - Admins can finalize one date.
 - A finalized poll shows the confirmed date, location, and guest list.
 - Admins can add or edit the finalized location.
@@ -80,6 +81,7 @@ Book selection is a ranked-choice-style elimination poll implemented in memory, 
 ## Requirements
 
 ### User Requirements
+- Newly fetched link previews must reflect the current selection without a redeploy.
 
 - Users must be able to sign in with email.
 - Users must be able to create or update a display name.
@@ -92,7 +94,7 @@ Book selection is a ranked-choice-style elimination poll implemented in memory, 
 - Members must be able to see whether date selection is waiting on the host, open for availability, or finalized.
 - Admins must be able to create a scheduling round, propose dates, finalize a date, and manage the final location.
 - Members must be able to answer each proposed date with `YES`, `MAYBE`, or `NO`.
-- Members must be able to see other members' availability while scheduling is open.
+- Members must be able to compare availability and yes counts without horizontal scrolling while scheduling is open.
 - After finalization, members must be able to RSVP for the final date.
 - The final scheduling view must show the confirmed date, location if known, and grouped guest list.
 

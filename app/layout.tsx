@@ -1,5 +1,6 @@
 import { BOOKCLUB_NAME } from "../lib/constants";
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Geist, Geist_Mono } from "next/font/google";
 import { BookStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
@@ -19,6 +20,9 @@ const geistMono = Geist_Mono({
 const SITE_URL = "https://bookclub.bobbychang.co";
 
 export async function generateMetadata(): Promise<Metadata> {
+  // Resolve the current selection on each request, even between deployments.
+  await connection();
+  let previewTitle = BOOKCLUB_NAME;
   let ogImage: string | undefined;
   let description = "Official voting and home page for the Valencia Bookclub Boys";
 
@@ -29,11 +33,12 @@ export async function generateMetadata(): Promise<Metadata> {
     });
 
     if (nextBook) {
+      previewTitle = `${nextBook.title} | ${BOOKCLUB_NAME}`;
       ogImage = defaultBookCoverUrl(nextBook.coverUrl);
       description = `Now reading: ${nextBook.title}${nextBook.author ? ` by ${nextBook.author}` : ""}`;
     }
   } catch {
-    // DB unavailable at build time — fall back to defaults
+    // DB unavailable — fall back to defaults
   }
 
   return {
@@ -44,7 +49,7 @@ export async function generateMetadata(): Promise<Metadata> {
       shortcut: "/icon.svg",
     },
     openGraph: {
-      title: BOOKCLUB_NAME,
+      title: previewTitle,
       description,
       url: SITE_URL,
       siteName: BOOKCLUB_NAME,
