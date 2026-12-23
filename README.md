@@ -63,7 +63,7 @@ Scheduling uses persistent Supabase/PostgreSQL tables.
 
 ### Book Selection Polls
 
-Book selection is a ranked-choice-style elimination poll implemented in memory, not in the database.
+Book selection uses elimination rounds stored in PostgreSQL. Open home pages check for the active poll every three seconds and on focus.
 
 - Admins can start a new book selection from the home page when no active poll exists.
 - New polls receive a short random code and begin in the `nominating` phase.
@@ -72,13 +72,13 @@ Book selection is a ranked-choice-style elimination poll implemented in memory, 
 - New nominations are also added to the recommendations table when possible.
 - Admins start the voting phase after nominations.
 - Voting options are the unique nominated titles.
-- If fewer than two options exist, placeholder defaults are added by the current implementation.
+- Voting requires two distinct, nonblank titles. Case and extra whitespace do not create extra choices.
 - Members vote for one remaining option each round.
 - Admins end a round, eliminating the lowest-vote option or options.
 - If all remaining options tie, the app starts another round with the same options.
 - When one option remains, the poll finishes and that option becomes the winner.
-- On completion, the app attempts to move the previous next book to completed and promote the winning title to `NEXT`.
-- Poll state lives in `lib/store.ts` and can be lost on server restart or process replacement.
+- The final round, previous book completion and winner promotion to `NEXT` commit together. Author and cover lookup runs afterward.
+- Members see saved choices after the server confirms them. Failed requests show an error.
 
 ## Requirements
 
@@ -120,7 +120,7 @@ Book selection is a ranked-choice-style elimination poll implemented in memory, 
 - Members must be able to vote once per active round, with later votes replacing their prior choice in that round.
 - Admins must be able to resolve rounds until a winner remains.
 - The winning title should become the next book.
-- Future work should make poll state persistent before relying on it for important production decisions.
+- Simultaneous submissions must preserve every member’s latest accepted choice. Linked logins share a vote. Late submissions cannot cross rounds.
 
 ## Technical Overview
 
@@ -147,7 +147,7 @@ Book selection is a ranked-choice-style elimination poll implemented in memory, 
 - `components/Recommendations.tsx`: Recommendations and previous books UI.
 - `app/api/books/route.ts`: Book CRUD and status transitions.
 - `app/api/recommendations/route.ts`: Recommendation-specific API.
-- `app/api/polls/*`: In-memory poll creation and voting.
+- `app/api/polls/*`: Host-only creation, advancement and reset. Each mutation locks the poll row before reading its JSON.
 - `app/api/admin/scheduling/*`: Admin scheduling mutation routes.
 - `prisma/schema.prisma`: Database models and table mappings.
 - `lib/books.ts`: OpenLibrary metadata lookup and default cover handling.
@@ -158,6 +158,7 @@ Book selection is a ranked-choice-style elimination poll implemented in memory, 
 Prisma models map to these database tables:
 
 - `Profile` maps to `bookclub_profiles`.
+- `BookPoll` maps to `bookclub_book_polls`. Its JSON uses profile IDs for votes and nominations and a names map for display.
 - `SchedulingPoll` maps to `bookclub_scheduling_polls`.
 - `ProposedDate` maps to `bookclub_proposed_dates`.
 - `Availability` maps to `bookclub_availabilities`.
@@ -264,7 +265,6 @@ AI agents should keep this file as the canonical source of project intent.
 - Keep the documentation readable by both humans and AI agents: use clear headings, stable names, explicit status values, and concrete file paths.
 - Preserve database isolation rules for every database-related change.
 - Do not use unprefixed or other-project tables.
-- Do not treat the in-memory poll store as durable data.
 - When adding new persistent data, update `prisma/schema.prisma`, migration/setup notes, and this README together.
 - When adding new routes that need the `/bookclub` base path, use `appPath()` or `apiPath()`.
 - When adding admin functionality, enforce authorization server-side, not only in the UI.
@@ -273,9 +273,6 @@ AI agents should keep this file as the canonical source of project intent.
 
 ## Known Gaps and Follow-Up Work
 
-- Book-selection polls are not persistent and can be lost on restart.
-- Poll admin checks are partly UI/query based in the poll page; important admin mutations should be hardened server-side before broader use.
-- The poll flow adds placeholder options when fewer than two nominations exist.
 - A dedicated admin dashboard is still pending.
 - Some scheduling writes happen directly from client components through Supabase; ensure Row Level Security policies continue to match the intended access model.
 
@@ -292,3 +289,7 @@ with their IDs. The second profile keeps its name and reminder address. Both mag
 In Vercel Runtime Logs, search for `bookclub.client` and filter by the reported time. Codes in `lib/diagnostics.ts` distinguish session, login mapping, profile lookup, verification, rate limits, loading failures and JavaScript errors. For example, `auth.mapping.timeout` indicates the shared identity lookup was still pending after 15 seconds. Compare with Supabase Auth and API logs for the same time. Codes are anonymous, client supplied, and may be dropped or spoofed. They cannot prove which member encountered an error.
 
 To send these same codes to Sentry instead, create a browser project, set the public `NEXT_PUBLIC_SENTRY_DSN` in Vercel and redeploy. The SDK loads only on a report. No session replay, automatic breadcrumbs, raw exception text, stack traces or user identifiers are sent. Each code is limited to once per 30 seconds per page.
+
+### Poll regression tests
+
+Run `npx playwright test tests/book-selection.spec.ts` for the round rules. To include the simultaneous submission test, use a disposable local build at `http://127.0.0.1:3312` with its own database, no active poll and six test profiles. Set `BOOKCLUB_POLL_TEST_SESSIONS` to a private folder outside the repo containing Playwright storage states `0.json` (host) through `5.json` (members). The test creates and resets a poll and may add recommendations. Never point this build at production.

@@ -1,182 +1,100 @@
-import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-import { BookStatus, Prisma } from '@prisma/client';
+import { after, NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
-import { createClient } from '@/utils/supabase/server';
+import { pollMember } from '@/lib/pollMember';
 import { fetchBookMetadata } from '@/lib/books';
-import type { Poll } from '@/lib/store';
+import { distinctTitles, resolveRound, type Poll } from '@/lib/store';
 
-async function getPoll(code: string): Promise<Poll | null> {
-  const record = await prisma.bookPoll.findUnique({ where: { code: code.toUpperCase() } });
-  return record ? (record.data as unknown as Poll) : null;
+type Context = { params: Promise<{ code: string }> };
+const fail = (error: string, status = 409) => NextResponse.json({ error }, { status });
+
+export async function GET(_: Request, { params }: Context) {
+  const code = (await params).code.toUpperCase();
+  const row = await prisma.bookPoll.findUnique({ where: { code } });
+  return row ? NextResponse.json(row.data) : fail('Poll not found.', 404);
 }
 
-async function savePoll(poll: Poll): Promise<void> {
-  await prisma.bookPoll.update({
-    where: { code: poll.code },
-    data: { data: poll as any },
+async function promote(tx: Prisma.TransactionClient, title: string) {
+  await tx.book.updateMany({
+    where: { status: 'NEXT' }, data: { status: 'COMPLETED', completedAt: new Date() },
   });
+  const book = await tx.book.findFirst({ where: { title: { equals: title, mode: 'insensitive' } } });
+  const data = { status: 'NEXT' as const, selectedAt: new Date(), completedAt: null };
+  if (book) return tx.book.update({ where: { id: book.id }, data });
+  return tx.book.create({ data: { title, ...data } });
 }
 
-export async function GET(request: Request, { params }: { params: Promise<{ code: string }> }) {
-  const { code } = await params;
-  const poll = await getPoll(code);
-  if (!poll) return NextResponse.json({ error: 'Poll not found' }, { status: 404 });
-  return NextResponse.json(poll);
-}
-
-export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
-  const { code } = await params;
-  const body = await request.json();
-  const poll = await getPoll(code);
-
-  if (!poll || poll.status === 'finished') return NextResponse.json({ error: 'Invalid poll' }, { status: 400 });
-
-  if (body.action === 'nominate' && poll.status === 'nominating') {
-    const { name, title, recommenderId } = body;
-
-    if (title === 'SKIP') {
-      poll.nominations[name] = { title: null };
-      await savePoll(poll);
-      return NextResponse.json({ success: true });
+async function change(request: Request, { params }: Context) {
+  const member = await pollMember();
+  if (!member?.displayName) return fail('Sign in and set your display name first.', 401);
+  const admin = request.method === 'PATCH';
+  if (admin && !member.isAdmin) return fail('Only the host can advance the poll.', 403);
+  const body = await request.json().catch(() => null);
+  if (!body) return fail('Refresh the poll and try again.', 400);
+  const code = (await params).code.toUpperCase();
+  const name = member.displayName;
+  const result = await prisma.$transaction(async tx => {
+    // Lock before reading. Every writer sees the preceding committed submission.
+    const [row] = await tx.$queryRaw<{ data: Poll }[]>`
+      SELECT data FROM bookclub_book_polls WHERE code = ${code} FOR UPDATE
+    `;
+    if (!row) return fail('This poll is no longer available.', 404);
+    const poll = row.data;
+    if (poll.status === 'finished' || body.phase !== poll.status || body.round !== poll.rounds.length) {
+      return fail('The round changed. Check the latest options and try again.');
     }
-
-    poll.nominations[name] = { title };
-
-    const existing = await prisma.book.findFirst({
-      where: { title: { equals: title, mode: 'insensitive' } },
-    });
-
-    if (!existing && recommenderId) {
-      try {
-        const metadata = await fetchBookMetadata(title);
-        await prisma.book.create({
-          data: {
-            title,
-            author: metadata.author,
-            coverUrl: metadata.coverUrl,
-            status: BookStatus.FUTURE_SUGGESTION,
-            recommenderId,
-          },
-        });
-      } catch (e) {
-        // Book creation is best-effort; nomination still saves even if it fails
+    let enrich: { id: string; title: string } | undefined;
+    if (admin) {
+      if (poll.status === 'nominating') {
+        poll.options = distinctTitles(poll);
+        if (poll.options.length < 2) return fail('Nominate at least two different books to start voting.');
+        poll.status = 'voting';
+      } else {
+        if (!Object.keys(poll.rounds[poll.rounds.length - 1].votes).length) return fail('Wait for a vote first.');
+        resolveRound(poll);
+        if (poll.winner) {
+          const winner = await promote(tx, poll.winner);
+          if (!winner.author || !winner.coverUrl) enrich = winner;
+        }
       }
-    }
-
-    await savePoll(poll);
-    return NextResponse.json({ success: true });
-  }
-
-  if (body.action === 'vote' && poll.status === 'voting') {
-    const currentRound = poll.rounds[poll.rounds.length - 1];
-    currentRound.votes[body.name] = body.option;
-    await savePoll(poll);
-    return NextResponse.json({ success: true });
-  }
-
-  return NextResponse.json({ error: 'Invalid action or poll phase' }, { status: 400 });
-}
-
-export async function PATCH(request: Request, { params }: { params: Promise<{ code: string }> }) {
-  const { code } = await params;
-  const poll = await getPoll(code);
-  if (!poll || poll.status === 'finished') return NextResponse.json({ error: 'Invalid poll' }, { status: 400 });
-
-  if (poll.status === 'nominating') {
-    poll.status = 'voting';
-    const uniqueOptions = new Set<string>();
-    Object.values(poll.nominations).forEach(nom => {
-      if (nom.title) uniqueOptions.add(nom.title);
-    });
-    poll.options = Array.from(uniqueOptions);
-    if (poll.options.length < 2) {
-      poll.options.push('Default Book A', 'Default Book B');
-    }
-    await savePoll(poll);
-    return NextResponse.json(poll);
-  }
-
-  // Voting phase resolution
-  const currentRound = poll.rounds[poll.rounds.length - 1];
-  const votes = Object.values(currentRound.votes);
-  const tallies: Record<string, number> = {};
-  poll.options.forEach(opt => (tallies[opt] = 0));
-  votes.forEach(vote => {
-    if (tallies[vote] !== undefined) tallies[vote]++;
-  });
-
-  const minVotes = Math.min(...Object.values(tallies));
-  const toEliminate = poll.options.filter(opt => tallies[opt] === minVotes);
-
-  if (toEliminate.length === poll.options.length) {
-    poll.rounds.push({ votes: {} });
-  } else {
-    poll.eliminated.push(...toEliminate);
-    poll.options = poll.options.filter(opt => !toEliminate.includes(opt));
-    if (poll.options.length === 1) {
-      poll.status = 'finished';
-      poll.winner = poll.options[0]!;
-
-      // Move the prior next book into history, then promote the winner.
-      try {
-        const metadata = await fetchBookMetadata(poll.winner);
-
-        await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-          await tx.book.updateMany({
-            where: { status: BookStatus.NEXT },
-            data: { status: BookStatus.COMPLETED, completedAt: new Date() },
-          });
-
-          const existingWinner = await tx.book.findFirst({
-            where: { title: { equals: poll.winner!, mode: 'insensitive' } },
-          });
-
-          if (existingWinner) {
-            await tx.book.update({
-              where: { id: existingWinner.id },
-              data: {
-                author: existingWinner.author ?? metadata.author,
-                coverUrl: existingWinner.coverUrl ?? metadata.coverUrl,
-                status: BookStatus.NEXT,
-                selectedAt: new Date(),
-                completedAt: null,
-              },
-            });
-          } else {
-            await tx.book.create({
-              data: {
-                title: poll.winner!,
-                author: metadata.author,
-                coverUrl: metadata.coverUrl,
-                status: BookStatus.NEXT,
-                selectedAt: new Date(),
-              },
-            });
-          }
-        });
-      } catch (e) {}
     } else {
-      poll.rounds.push({ votes: {} });
+      poll.names ??= {};
+      poll.names[member.id] = name;
+      if (poll.status === 'nominating' && body.action === 'nominate') {
+        let title = typeof body.title === 'string' ? body.title.trim().replace(/\s+/g, ' ') : '';
+        if (body.skip !== true) {
+          if (!title || title.length > 300) return fail('Enter a title of 1–300 characters.', 400);
+          const existing = await tx.book.findFirst({ where: { title: { equals: title, mode: 'insensitive' } } });
+          if (existing) title = existing.title;
+          else enrich = await tx.book.create({
+            data: { title, status: 'FUTURE_SUGGESTION', recommenderId: member.id },
+          });
+        }
+        poll.nominations[member.id] = { title: body.skip === true ? null : title };
+      } else if (poll.status === 'voting' && body.action === 'vote' && poll.options.includes(body.option)) {
+        poll.rounds[poll.rounds.length - 1].votes[member.id] = body.option;
+      } else return fail('That choice is unavailable. Refresh and try again.', 400);
     }
-  }
-
-  await savePoll(poll);
+    await tx.bookPoll.update({ where: { code }, data: { data: poll } });
+    return { poll, enrich };
+  });
+  if (result instanceof Response) return result;
+  const { poll, enrich } = result;
+  // External lookups must never block other voters or roll back a saved choice.
+  if (enrich) after(async () => {
+    const { author, coverUrl } = await fetchBookMetadata(enrich.title);
+    const { id, title } = enrich;
+    if (author) await prisma.book.updateMany({ where: { id, title, author: null }, data: { author } });
+    if (coverUrl) await prisma.book.updateMany({ where: { id, title, coverUrl: null }, data: { coverUrl } });
+  });
   return NextResponse.json(poll);
 }
 
-export async function DELETE(request: Request, { params }: { params: Promise<{ code: string }> }) {
-  const cookieStore = await cookies();
-  const supabase = createClient(cookieStore);
-  const { data: { user } } = await supabase.auth.getUser();
+export { change as POST, change as PATCH };
 
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-  const profile = await prisma.profile.findUnique({ where: { id: user.id } });
-  if (!profile?.isAdmin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-
-  const { code } = await params;
-  const deleted = await prisma.bookPoll.deleteMany({ where: { code: code.toUpperCase() } });
-  if (deleted.count === 0) return NextResponse.json({ error: 'Poll not found' }, { status: 404 });
-  return NextResponse.json({ success: true });
+export async function DELETE(_: Request, { params }: Context) {
+  if (!(await pollMember())?.isAdmin) return fail('Only the host can reset a poll.', 403);
+  const code = (await params).code.toUpperCase();
+  const deleted = await prisma.bookPoll.deleteMany({ where: { code } });
+  return deleted.count ? NextResponse.json({ success: true }) : fail('Poll not found.', 404);
 }

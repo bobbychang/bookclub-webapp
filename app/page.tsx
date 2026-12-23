@@ -22,6 +22,8 @@ export default function Home() {
   const [settings, setSettings] = useState<BookSettings | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [activePollCode, setActivePollCode] = useState<string | null>(null);
+  const [pollBusy, setPollBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
   const [pollsError, setPollsError] = useState<string | null>(null);
   const router = useRouter();
 
@@ -70,25 +72,34 @@ export default function Home() {
   useEffect(() => {
     void fetchSettings();
     void fetchPolls();
+    const timer = setInterval(() => {
+      if (!document.hidden) void fetchPolls();
+    }, 3000);
+    window.addEventListener('focus', fetchPolls);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', fetchPolls);
+    };
   }, []);
 
-  const handleCreate = async () => {
-    const res = await fetch(apiPath('/api/polls'), {
-      method: 'POST',
-      body: JSON.stringify({ options: [] }),
-    });
-    const { code } = await res.json();
-    router.push(`/poll/${code}?admin=true`);
-  };
-
-  const handleResetPoll = async () => {
-    if (!activePollCode) return;
-    if (!confirm('Delete the active poll permanently? This will allow a new poll to be started.')) return;
-    const res = await fetch(apiPath(`/api/polls/${activePollCode}`), { method: 'DELETE' });
-    if (res.ok) {
-      setActivePollCode(null);
+  async function changePoll(reset: boolean) {
+    if (reset && !confirm('Delete the active poll permanently?')) return;
+    setPollBusy(true);
+    setActionError('');
+    try {
+      const res = await fetch(apiPath(reset ? `/api/polls/${activePollCode}` : '/api/polls'), {
+        method: reset ? 'DELETE' : 'POST',
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!res.ok) throw new Error();
+      if (reset) setActivePollCode(null);
+      else router.push(`/poll/${(await res.json()).code}`);
+    } catch {
+      setActionError('Could not confirm the poll change. Check the current status and try again.');
+    } finally {
+      setPollBusy(false);
     }
-  };
+  }
 
   return (
     <AuthContainer>
@@ -141,6 +152,7 @@ export default function Home() {
 
             <div className="mt-12 p-8 border-2 border-border rounded-3xl bg-background shadow-xl flex flex-col items-center justify-center text-center space-y-4">
               <h2 className="text-2xl font-bold text-foreground">Book Selection</h2>
+              {actionError && <p role="alert">{actionError}</p>}
               {pollsError && (
                 <div className="w-full">
                   <ApiErrorMessage
@@ -161,7 +173,7 @@ export default function Home() {
                   </button>
                   {profile?.isAdmin && (
                     <button
-                      onClick={handleResetPoll}
+                      disabled={pollBusy} onClick={() => changePoll(true)}
                       className="border border-red-300 text-red-600 hover:bg-red-50 font-semibold py-2 px-6 rounded-xl transition-colors text-sm"
                     >
                       Reset Poll
@@ -172,7 +184,7 @@ export default function Home() {
                 <>
                   <p className="text-muted-foreground">No active book selection is currently running.</p>
                   {profile?.isAdmin && (
-                    <button onClick={handleCreate} className="mt-4 bg-primary hover:opacity-90 text-primary-foreground px-8 py-3 rounded-xl font-bold shadow-lg transform active:scale-95 transition-all">
+                    <button disabled={pollBusy} onClick={() => changePoll(false)} className="mt-4 bg-primary hover:opacity-90 text-primary-foreground px-8 py-3 rounded-xl font-bold shadow-lg transform active:scale-95 transition-all">
                       Start Next Book Selection
                     </button>
                   )}

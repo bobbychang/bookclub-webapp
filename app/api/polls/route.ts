@@ -1,30 +1,36 @@
 import { NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
+import { pollMember } from '@/lib/pollMember';
 import type { Poll } from '@/lib/store';
 
-export async function POST(request: Request) {
-  const { options } = await request.json();
-  const code = Math.random().toString(36).substring(2, 6).toUpperCase();
-
-  const pollData: Poll = {
-    code,
-    options,
-    eliminated: [],
-    rounds: [{ votes: {} }],
-    status: 'nominating',
-    nominations: {},
-    winner: null,
-  };
-
-  await prisma.bookPoll.create({
-    data: { code, data: pollData as any },
+function active(db: Prisma.TransactionClient) {
+  return db.bookPoll.findFirst({
+    where: { OR: ['nominating', 'voting'].map(status => ({ data: { path: ['status'], equals: status } })) },
+    select: { code: true },
+    orderBy: { createdAt: 'desc' },
   });
+}
 
-  return NextResponse.json({ code });
+export async function POST() {
+  if (!(await pollMember())?.isAdmin) {
+    return NextResponse.json({ error: 'Only the host can start a poll.' }, { status: 403 });
+  }
+  const result = await prisma.$transaction(async tx => {
+    // Two host tabs starting at once should join the same poll.
+    await tx.$executeRaw`LOCK TABLE "bookclub_book_polls" IN SHARE ROW EXCLUSIVE MODE`;
+    const existing = await active(tx);
+    if (existing) return existing;
+    const code = crypto.randomUUID().slice(0, 6).toUpperCase();
+    const data: Poll = {
+      code, options: [], eliminated: [], rounds: [{ votes: {} }],
+      status: 'nominating', nominations: {}, names: {}, winner: null,
+    };
+    return tx.bookPoll.create({ data: { code, data }, select: { code: true } });
+  });
+  return NextResponse.json(result);
 }
 
 export async function GET() {
-  const allPolls = await prisma.bookPoll.findMany({ orderBy: { createdAt: 'desc' } });
-  const activePoll = allPolls.find(p => (p.data as any).status !== 'finished');
-  return NextResponse.json({ activeCode: activePoll ? activePoll.code : null });
+  return NextResponse.json({ activeCode: (await active(prisma))?.code ?? null });
 }
