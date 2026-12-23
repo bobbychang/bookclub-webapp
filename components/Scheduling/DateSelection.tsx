@@ -1,4 +1,5 @@
 'use client';
+import { report } from '@/lib/diagnostics';
 import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/utils/supabase/client';
 import { apiPath } from '@/lib/routes';
@@ -38,7 +39,7 @@ export default function DateSelection({ profile }: { profile: any }) {
       .maybeSingle();
 
     if (error && error.code !== 'PGRST116') {
-        console.error('Error fetching poll:', JSON.stringify(error, null, 2));
+        report('schedule.failed');
     }
 
     setPoll(activePoll);

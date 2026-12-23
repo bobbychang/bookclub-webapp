@@ -1,4 +1,5 @@
 'use client';
+import { report } from '@/lib/diagnostics';
 import { useState, useEffect } from 'react';
 import { createClient } from '@/utils/supabase/client';
 import { apiPath, appPath } from '@/lib/routes';
@@ -20,6 +21,7 @@ export default function EmailLogin({ onLoginSuccess }: { onLoginSuccess: () => v
       const paramsToSearch = hash.includes('error=') ? new URLSearchParams(hash.substring(1)) : new URLSearchParams(query);
       
       if (paramsToSearch.has('error')) {
+        report('auth.verify.failed');
         const errDesc = paramsToSearch.get('error_description') || paramsToSearch.get('error');
         setError(`Login verification failed: ${errDesc?.replace(/\+/g, ' ')}`);
         window.history.replaceState(null, '', window.location.pathname);
@@ -78,20 +80,25 @@ export default function EmailLogin({ onLoginSuccess }: { onLoginSuccess: () => v
       }
     }
 
-    // --- STANDARD PRODUCTION FLOW ---
-    const { error } = await supabase.auth.signInWithOtp({
-      email: email,
-      options: {
-        emailRedirectTo: `${window.location.origin}${appPath('/')}`,
-      },
-    });
-
-    if (error) {
-      setError(error.message);
-    } else {
-      setMessage('Check your email for the magic link!');
+    const timer = setTimeout(() => report('auth.magic_link.timeout'), 15000);
+    try {
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: { emailRedirectTo: `${window.location.origin}${appPath('/')}` },
+      });
+      if (error) {
+        report(error.status === 429 ? 'auth.magic_link.limited' : 'auth.magic_link.failed');
+        setError(error.message);
+      } else {
+        setMessage('Check your email for the magic link!');
+      }
+    } catch {
+      report('auth.magic_link.failed');
+      setError('Could not request a link. Please try again.');
+    } finally {
+      clearTimeout(timer);
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (

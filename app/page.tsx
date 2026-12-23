@@ -1,4 +1,5 @@
 'use client';
+import { report } from '@/lib/diagnostics';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { BOOKCLUB_NAME } from '../lib/constants';
@@ -30,6 +31,7 @@ export default function Home() {
       const res = await fetch(apiPath('/api/settings'));
 
       if (!res.ok) {
+        report('settings.failed');
         setSettings(null);
         setSettingsError(await getApiErrorMessage(res, 'Current book could not load'));
         return;
@@ -38,6 +40,7 @@ export default function Home() {
       const data = await res.json();
       if (data && !data.error) setSettings(data);
     } catch {
+      report('settings.failed');
       setSettings(null);
       setSettingsError(getUnknownApiErrorMessage('Current book could not load'));
     }
@@ -49,6 +52,7 @@ export default function Home() {
       const res = await fetch(apiPath('/api/polls'));
 
       if (!res.ok) {
+        report('polls.failed');
         setActivePollCode(null);
         setPollsError(await getApiErrorMessage(res, 'Book selection status could not load'));
         return;
@@ -57,6 +61,7 @@ export default function Home() {
       const data = await res.json();
       setActivePollCode(data?.activeCode ?? null);
     } catch {
+      report('polls.failed');
       setActivePollCode(null);
       setPollsError(getUnknownApiErrorMessage('Book selection status could not load'));
     }

@@ -11,6 +11,7 @@ When functionality changes, update this file in the same pull request or commit.
 ## Current Functionality
 
 ### Home Page
+- If identity loading stalls for 15 seconds, members can retry. Browser failures produce a diagnostic code.
 - Link previews read the current NEXT book title, author, and cover on each request.
 
 - Shows the club name from `BOOKCLUB_NAME`.
@@ -82,6 +83,7 @@ Book selection is a ranked-choice-style elimination poll implemented in memory, 
 ## Requirements
 
 ### User Requirements
+- Diagnostics must exclude member details, raw errors, cookies and login URLs.
 - Only the database operator can link verified member logins. Members can edit their shared display name.
 - Newly fetched link previews must reflect the current selection without a redeploy.
 
@@ -284,3 +286,9 @@ Apply `bookclub_login_aliases.sql` once after the profile, scheduling, book and 
 Verify both addresses belong to the same person. As database owner, look up the two existing non-admin profiles by email and run
 `select public.bookclub_link_member('secondary-login-uuid', 'primary-login-uuid');`
 with their IDs. The second profile keeps its name and reminder address. Both magic links continue to work. The operation transfers prior links, responses and recommendations and removes the redundant bookclub row. Conflicting dates or book poll references require manual review. Refresh open tabs after linking. Verify the mapping in `bookclub_login_aliases` and compare response counts before and after.
+
+## Browser diagnostics
+
+In Vercel Runtime Logs, search for `bookclub.client` and filter by the reported time. Codes in `lib/diagnostics.ts` distinguish session, login mapping, profile lookup, verification, rate limits, loading failures and JavaScript errors. For example, `auth.mapping.timeout` indicates the shared identity lookup was still pending after 15 seconds. Compare with Supabase Auth and API logs for the same time. Codes are anonymous, client supplied, and may be dropped or spoofed. They cannot prove which member encountered an error.
+
+To send these same codes to Sentry instead, create a browser project, set the public `NEXT_PUBLIC_SENTRY_DSN` in Vercel and redeploy. The SDK loads only on a report. No session replay, automatic breadcrumbs, raw exception text, stack traces or user identifiers are sent. Each code is limited to once per 30 seconds per page.
