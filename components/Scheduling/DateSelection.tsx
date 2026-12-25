@@ -1,4 +1,5 @@
 'use client';
+import { ConfirmedHost, OtherUpcomingHosts } from '@/components/Hosting';
 import { report } from '@/lib/diagnostics';
 import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/utils/supabase/client';
@@ -145,6 +146,7 @@ export default function DateSelection({ profile }: { profile: any }) {
         <h2 className="text-2xl font-bold text-foreground flex items-center justify-center gap-2">
             <Calendar className="text-blue-600" /> Date Selection
         </h2>
+        <OtherUpcomingHosts />
         <p className="text-muted-foreground italic">The host is choosing dates for the next book club.</p>
         {profile?.isAdmin && (
           <button 
@@ -171,6 +173,7 @@ export default function DateSelection({ profile }: { profile: any }) {
             <p className="text-2xl font-extrabold text-green-700 mb-4">{format(new Date(poll.finalDate), 'EEEE, MMMM do')}</p>
             
             <div className="pt-4 border-t border-green-100 flex flex-col items-center gap-2">
+                <ConfirmedHost finalDate={poll.finalDate} />
                 <div className="flex items-center gap-2 text-foreground font-bold">
                     <MapPin className="text-red-500 w-5 h-5" />
                     <span>Location: {poll.location || <span className="text-muted-foreground italic font-normal">TBD (Host to decide)</span>}</span>
@@ -212,6 +215,7 @@ export default function DateSelection({ profile }: { profile: any }) {
                 )}
             </div>
           </div>
+          <OtherUpcomingHosts shownDate={poll.finalDate} />
           <RSVPWidget 
             finalDateId={poll.dates?.find((d: any) => format(new Date(d.date), 'yyyy-MM-dd') === format(new Date(poll.finalDate), 'yyyy-MM-dd'))?.id}
             responses={poll.dates?.find((d: any) => format(new Date(d.date), 'yyyy-MM-dd') === format(new Date(poll.finalDate), 'yyyy-MM-dd'))?.responses || []}
@@ -237,6 +241,7 @@ export default function DateSelection({ profile }: { profile: any }) {
 
   return (
     <div className="w-full max-w-2xl mx-auto space-y-8">
+      <OtherUpcomingHosts />
       <div className="p-8 border-2 border-border bg-background rounded-3xl shadow-xl space-y-6">
         <h2 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <Calendar className="text-blue-600" />

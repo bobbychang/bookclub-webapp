@@ -64,7 +64,7 @@ export async function POST(request: Request) {
           author: author?.trim() || existing.author,
           status: bookStatus,
           recommenderId: recommenderId || existing.recommenderId,
-          completedAt: bookStatus === BookStatus.COMPLETED ? (completedAt ? new Date(completedAt) : new Date()) : null,
+          completedAt: bookStatus === BookStatus.COMPLETED ? (completedAt ? new Date(completedAt) : null) : null,
           selectedAt: bookStatus === BookStatus.NEXT ? new Date() : existing.selectedAt,
         },
         include: { recommender: true },
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
         coverUrl: metadata.coverUrl,
         status: bookStatus,
         recommenderId: recommenderId || null,
-        completedAt: bookStatus === BookStatus.COMPLETED ? (completedAt ? new Date(completedAt) : new Date()) : null,
+        completedAt: bookStatus === BookStatus.COMPLETED ? (completedAt ? new Date(completedAt) : null) : null,
         selectedAt: bookStatus === BookStatus.NEXT ? new Date() : null,
       },
       include: { recommender: true },
@@ -145,6 +145,9 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
 
+    if (await prisma.meetingBook.findUnique({ where: { bookId: id } })) {
+      return NextResponse.json({ error: 'Unlink this book from its meeting first.' }, { status: 409 });
+    }
     await prisma.book.delete({ where: { id } });
     return NextResponse.json({ success: true });
   } catch (error) {

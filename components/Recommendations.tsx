@@ -2,6 +2,8 @@
 import { useState, useEffect } from 'react';
 import { apiPath } from '@/lib/routes';
 import { getApiErrorMessage, getUnknownApiErrorMessage } from '@/lib/apiErrors';
+import { useHosting } from './Hosting';
+import History from './History';
 import ApiErrorMessage from '@/components/ApiErrorMessage';
 
 type BookStatus = 'FUTURE_SUGGESTION' | 'NEXT' | 'COMPLETED';
@@ -31,6 +33,7 @@ type CurrentProfile = {
 };
 
 export default function Recommendations({ profile }: { profile: CurrentProfile | null }) {
+  const hosting = useHosting();
   const [books, setBooks] = useState<Book[]>([]);
   const [profiles, setProfiles] = useState<MemberProfile[]>([]);
   const [title, setTitle] = useState('');
@@ -80,13 +83,11 @@ export default function Recommendations({ profile }: { profile: CurrentProfile |
   };
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchBooks();
   }, []);
 
   useEffect(() => {
     if (profile?.isAdmin) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       void fetchProfiles();
     }
   }, [profile?.isAdmin]);
@@ -112,6 +113,7 @@ export default function Recommendations({ profile }: { profile: CurrentProfile |
       if (res.ok) {
         setTitle('');
         await fetchBooks();
+        void hosting?.reload();
       } else {
         alert(await getApiErrorMessage(res, 'Failed to add recommendation'));
       }
@@ -123,7 +125,7 @@ export default function Recommendations({ profile }: { profile: CurrentProfile |
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to remove this recommendation?')) return;
+    if (!confirm('Remove this book from the list?')) return;
     try {
       const res = await fetch(apiPath('/api/books'), {
         method: 'DELETE',
@@ -132,6 +134,7 @@ export default function Recommendations({ profile }: { profile: CurrentProfile |
       });
       if (res.ok) {
         await fetchBooks();
+        void hosting?.reload();
       } else {
         alert(await getApiErrorMessage(res, 'Failed to delete book'));
       }
@@ -155,6 +158,7 @@ export default function Recommendations({ profile }: { profile: CurrentProfile |
 
       if (res.ok) {
         await fetchBooks();
+        void hosting?.reload();
       } else {
         alert(await getApiErrorMessage(res, 'Failed to update book'));
       }
@@ -163,7 +167,7 @@ export default function Recommendations({ profile }: { profile: CurrentProfile |
     }
   };
 
-  const handlePreviousSubmit = async (e: React.FormEvent) => {
+  const handlePreviousSubmit = async (e: React.FormEvent, onAdded: (title: string) => void) => {
     e.preventDefault();
     if (!previousTitle.trim() || !profile?.isAdmin) return;
 
@@ -188,7 +192,8 @@ export default function Recommendations({ profile }: { profile: CurrentProfile |
         setPreviousAuthor('');
         setPreviousRecommenderId('');
         setPreviousCompletedAt('');
-        await fetchBooks();
+        await Promise.all([fetchBooks(), hosting?.reload()]);
+        onAdded(previousTitle.trim());
       } else {
         alert(await getApiErrorMessage(res, 'Failed to add previous book'));
       }
@@ -200,8 +205,8 @@ export default function Recommendations({ profile }: { profile: CurrentProfile |
   };
 
   return (
-    <div className="mt-12 p-6 border-2 border-border rounded-3xl bg-background shadow-xl space-y-10">
-      <section>
+    <>
+      <section className="mt-12 p-6 border-2 border-border rounded-3xl bg-background shadow-xl">
         <h2 className="text-2xl font-bold text-foreground mb-2">Community Recommendations</h2>
         <p className="text-muted-foreground text-sm mb-6">Looking for our next read? Drop a title below!</p>
         {booksError && (
@@ -274,10 +279,8 @@ export default function Recommendations({ profile }: { profile: CurrentProfile |
         </div>
       </section>
 
-      <section>
-        <h2 className="text-2xl font-bold text-foreground mb-4">Previous Books</h2>
-        {profile?.isAdmin && (
-          <form onSubmit={handlePreviousSubmit} className="mb-6 rounded-xl border border-border bg-secondary p-4 space-y-3">
+      <History completed={completedBooks} onRemove={handleDelete}>
+          {onAdded => <form onSubmit={e => handlePreviousSubmit(e, onAdded)} className="mb-6 rounded-xl border border-border bg-secondary p-4 space-y-3">
             {profilesError && (
               <ApiErrorMessage
                 title="Members failed to load"
@@ -291,7 +294,7 @@ export default function Recommendations({ profile }: { profile: CurrentProfile |
                 value={previousTitle}
                 onChange={e => setPreviousTitle(e.target.value)}
                 placeholder="Book title"
-                className="border-2 border-border p-3 rounded-xl focus:ring-2 focus:ring-primary outline-none bg-background"
+                className="w-full min-w-0 border-2 border-border p-3 rounded-xl focus:ring-2 focus:ring-primary outline-none bg-background"
                 disabled={previousLoading}
               />
               <input
@@ -299,13 +302,13 @@ export default function Recommendations({ profile }: { profile: CurrentProfile |
                 value={previousAuthor}
                 onChange={e => setPreviousAuthor(e.target.value)}
                 placeholder="Author"
-                className="border-2 border-border p-3 rounded-xl focus:ring-2 focus:ring-primary outline-none bg-background"
+                className="w-full min-w-0 border-2 border-border p-3 rounded-xl focus:ring-2 focus:ring-primary outline-none bg-background"
                 disabled={previousLoading}
               />
               <select
                 value={previousRecommenderId}
                 onChange={e => setPreviousRecommenderId(e.target.value)}
-                className="border-2 border-border p-3 rounded-xl focus:ring-2 focus:ring-primary outline-none bg-background"
+                className="w-full min-w-0 border-2 border-border p-3 rounded-xl focus:ring-2 focus:ring-primary outline-none bg-background"
                 disabled={previousLoading || Boolean(profilesError)}
               >
                 <option value="">{profilesError ? 'Members failed to load' : 'Unknown recommender'}</option>
@@ -315,13 +318,15 @@ export default function Recommendations({ profile }: { profile: CurrentProfile |
                   </option>
                 ))}
               </select>
+              <label className="text-sm font-medium">Completion date (optional)
               <input
                 type="date"
+                aria-label="Book completion date (optional)"
                 value={previousCompletedAt}
                 onChange={e => setPreviousCompletedAt(e.target.value)}
-                className="border-2 border-border p-3 rounded-xl focus:ring-2 focus:ring-primary outline-none bg-background"
+                className="block w-full border-2 border-border p-3 rounded-xl focus:ring-2 focus:ring-primary outline-none bg-background"
                 disabled={previousLoading}
-              />
+              /></label>
             </div>
             <button
               type="submit"
@@ -330,50 +335,8 @@ export default function Recommendations({ profile }: { profile: CurrentProfile |
             >
               {previousLoading ? 'Adding...' : 'Add Previous Book'}
             </button>
-          </form>
-        )}
-        {booksError && books.length === 0 ? null : completedBooks.length === 0 ? (
-          <p className="text-muted-foreground text-center py-6 italic">No completed books have been recorded yet.</p>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-secondary text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3 font-bold">Book</th>
-                  <th className="px-4 py-3 font-bold">Recommended By</th>
-                  <th className="px-4 py-3 font-bold">Completed</th>
-                  {profile?.isAdmin && <th className="px-4 py-3 font-bold">Actions</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border bg-background">
-                {completedBooks.map(book => (
-                  <tr key={book.id}>
-                    <td className="px-4 py-3">
-                      <div className="font-bold text-foreground">{book.title}</div>
-                      <div className="text-muted-foreground">{book.author || 'Unknown Author'}</div>
-                    </td>
-                    <td className="px-4 py-3 text-foreground">{book.recommender?.displayName || 'Unknown'}</td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {book.completedAt ? new Date(book.completedAt).toLocaleDateString() : 'Recorded'}
-                    </td>
-                    {profile?.isAdmin && (
-                      <td className="px-4 py-3">
-                        <button
-                          onClick={() => handleDelete(book.id)}
-                          className="text-red-500 hover:text-red-700 hover:bg-red-50 p-2 rounded-lg transition-colors"
-                          title="Remove Previous Book"
-                        >
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-    </div>
+          </form>}
+      </History>
+    </>
   );
 }

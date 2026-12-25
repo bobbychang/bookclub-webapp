@@ -48,6 +48,15 @@ Scheduling uses persistent Supabase/PostgreSQL tables.
 - Admins can start a new scheduling round after one is finalized.
 - During voting, admins see which members have not yet responded (by display name) and can send them a reminder email via Resend.
 
+### Book club hosts and meeting history
+
+- Signed-in members can see the scheduled host, previous meetings, and year and all-time counts for each member. Hosting grants no admin privileges.
+- Admins can save a past meeting with any one of a date, host, location or previous book. The missing details filter finds entries missing a date, host, book, or recommender. Location is optional.
+- In Past book clubs, Link meeting can start a new entry or attach a title to an existing meeting. Several books can share a meeting. Each completed book record links to at most one meeting. Unlink a book before deleting it.
+- An undated entry is explicitly historical. With a known host it earns one all-time credit. Annual credit requires a known date. Future and same-day meetings count after the Pacific calendar day ends. Unassigned meetings earn no credit.
+- If an undated entry turns out to match a recorded date, confirm Combine details to keep the scheduled or dated entry, its existing links and the additional books. Resolve conflicting host or location details first.
+- Confirmed dates and upcoming locations follow scheduling. Book completion timestamps are independent. No host or book links are inferred. Removing a manual entry keeps its books in Past book clubs.
+
 ### Book Recommendations and History
 
 - Members with display names can recommend future books.
@@ -59,7 +68,8 @@ Scheduling uses persistent Supabase/PostgreSQL tables.
 - Promoting a new next book moves the existing next book to completed history.
 - Admins can mark recommendations as read.
 - Admins can manually add previous books with optional author, recommender, and completed date.
-- Previous books are shown in a table.
+- Past book clubs groups books with their discussion date, host, and location. Each title shows its author and recommender. Expand a book to see its completion date or, as an admin, correct its recommender.
+- The scoreboard below the history counts each current or completed book once for its recorded recommender, including titles without meeting dates. Unselected suggestions and unknown recommenders earn no credit. Re-selecting the same book record does not create a second credit. Searching history does not change the totals.
 
 ### Book Selection Polls
 
@@ -101,6 +111,12 @@ Book selection uses elimination rounds stored in PostgreSQL. Open home pages che
 - Members must be able to compare availability and yes counts without horizontal scrolling while scheduling is open.
 - After finalization, members must be able to RSVP for the final date.
 - The final scheduling view must show the confirmed date, location if known, and grouped guest list.
+
+### Hosting Requirements
+
+- Only admins can change hosts. An upcoming assignment requires a finalized meeting date.
+- Totals must follow the member profile across linked logins and use the meeting year. Roster changes and host corrections must be reflected without editing counters.
+- Clearing an assignment preserves the meeting and book links. A manual record with no remaining details can be explicitly removed.
 
 ### Book Management Requirements
 
@@ -144,7 +160,8 @@ Book selection uses elimination rounds stored in PostgreSQL. Open home pages che
 - `app/poll/[code]/page.tsx`: Book-selection poll UI.
 - `components/Auth/*`: Email login, profile setup, profile widget, auth wrapper.
 - `components/Scheduling/*`: Date proposal, availability, RSVP, and availability grid UI.
-- `components/Recommendations.tsx`: Recommendations and previous books UI.
+- `components/Recommendations.tsx`: Recommendations and manual book entry.
+- `components/History.tsx` and `components/Hosting.tsx` display the searchable meeting history, admin editors and scoreboard.
 - `app/api/books/route.ts`: Book CRUD and status transitions.
 - `app/api/recommendations/route.ts`: Recommendation-specific API.
 - `app/api/polls/*`: Host-only creation, advancement and reset. Each mutation locks the poll row before reading its JSON.
@@ -159,6 +176,8 @@ Prisma models map to these database tables:
 
 - `Profile` maps to `bookclub_profiles`.
 - `BookPoll` maps to `bookclub_book_polls`. Its JSON uses profile IDs for votes and nominations and a names map for display.
+- `Meeting` maps to `bookclub_meetings` with a stable UUID, nullable unique date, optional host, location and schedule link. The version prevents stale edits.
+- `MeetingBook` maps to `bookclub_meeting_books` with one row per linked book.
 - `SchedulingPoll` maps to `bookclub_scheduling_polls`.
 - `ProposedDate` maps to `bookclub_proposed_dates`.
 - `Availability` maps to `bookclub_availabilities`.
@@ -247,6 +266,10 @@ Lint:
 ```bash
 npm run lint
 ```
+
+### Host tracking setup
+
+After the profile and login alias migrations, apply `bookclub_meetings.sql` as database owner before deploying the site. The transaction enables RLS, restricts direct browser access, transfers hosting history when login profiles merge, and clears assignments for canceled future dates. Prisma reads and writes via the authenticated `/api/hosting` route. The migration copies finalized dates and locations and keeps future changes in sync. Existing books and completion dates remain untouched. Run `npx prisma generate` and `npx playwright test tests/hosting.spec.ts`.
 
 ## Deployment Notes
 

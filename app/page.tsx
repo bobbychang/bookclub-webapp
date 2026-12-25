@@ -1,4 +1,5 @@
 'use client';
+import { HostingProvider, Scoreboard } from '@/components/Hosting';
 import { report } from '@/lib/diagnostics';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -106,6 +107,7 @@ export default function Home() {
       {(auth) => {
         const { profile } = auth;
         return (
+          <HostingProvider profile={profile}>
           <div className="max-w-2xl mx-auto mt-10 p-6 space-y-12 font-sans pb-20">
             <div className="text-center space-y-4">
               <h1 className="text-4xl font-extrabold tracking-tight text-foreground">{BOOKCLUB_NAME}</h1>
@@ -193,7 +195,9 @@ export default function Home() {
             </div>
             
             <Recommendations profile={profile} />
+            <Scoreboard />
           </div>
+          </HostingProvider>
         );
       }}
     </AuthContainer>

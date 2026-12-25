@@ -9,6 +9,7 @@ datasource db {
 }
 
 model Profile {
+  hostedMeetings Meeting[]
   loginAliases LoginAlias[]
   id             String         @id @default(uuid())
   email          String         @unique
@@ -23,6 +24,7 @@ model Profile {
 }
 
 model SchedulingPoll {
+  meeting   Meeting?
   id        String         @id @default(uuid())
   status    String         @default("IDLE")
   finalDate DateTime?
@@ -67,6 +69,7 @@ enum BookStatus {
 }
 
 model Book {
+  discussion    MeetingBook?
   id            String     @id @default(uuid())
   title         String
   author        String?
@@ -100,4 +103,30 @@ model LoginAlias {
 
   @@index([profileId], map: "bookclub_login_aliases_profile_idx")
   @@map("bookclub_login_aliases")
+}
+
+// A historical record may start with just a host, a book or a date.
+model Meeting {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  meetingDate DateTime?       @unique @db.Date
+  hostId      String?
+  host        Profile?        @relation(fields: [hostId], references: [id], onDelete: Restrict)
+  location    String?
+  pollId      String?         @unique
+  poll        SchedulingPoll? @relation(fields: [pollId], references: [id], onDelete: SetNull)
+  books       MeetingBook[]
+  version     Int             @default(1)
+
+  @@index([hostId])
+  @@map("bookclub_meetings")
+}
+
+model MeetingBook {
+  bookId    String  @id
+  meetingId String  @db.Uuid
+  book      Book    @relation(fields: [bookId], references: [id], onDelete: Restrict)
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+  @@map("bookclub_meeting_books")
 }
